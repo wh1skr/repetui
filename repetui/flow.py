@@ -18,6 +18,7 @@ from .preferences import AnswerLayout, Preferences, SectionMode
 from .presentation import CardPresentation, PresentationSection
 
 _TYPE_ANSWER_MARKER = "[type answer]"
+_CHOICE_LABEL = re.compile(r"^[A-Z][.)]\s")
 _BLOCK_BREAK = re.compile(r"\n\s*\n")
 _SHORT_BLOCK_WIDTH = 80
 _SHORT_HEADING_BODY_WIDTH = 24
@@ -127,7 +128,14 @@ def _front_content(presentation: CardPresentation, show_readings: bool) -> tuple
             compact.clear()
 
     for block in blocks:
-        if "\n" not in block.plain and block.cell_len <= _SHORT_BLOCK_WIDTH:
+        if _CHOICE_LABEL.match(block.plain):
+            flush_compact()
+            if rows and _CHOICE_LABEL.match(rows[-1].plain):
+                rows[-1].append("\n")
+                rows[-1].append_text(block)
+            else:
+                rows.append(block)
+        elif "\n" not in block.plain and block.cell_len <= _SHORT_BLOCK_WIDTH:
             compact.append(block)
         else:
             flush_compact()

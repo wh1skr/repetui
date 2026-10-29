@@ -33,6 +33,16 @@ If you have more than one Anki profile:
 repetui --profile PROFILE_NAME
 ```
 
+### Updating
+
+Install the current release, check the version, then restart any running repetui
+instance:
+
+```bash
+uv tool install --force 'git+https://github.com/wh1skr/repetui.git@v0.2.4'
+repetui --version
+```
+
 ### Collection already in use
 
 The startup recovery screen offers `r` to retry after manual closure and `c`

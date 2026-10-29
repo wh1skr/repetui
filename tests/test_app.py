@@ -611,7 +611,34 @@ async def test_recorded_audio_follows_visible_side_and_replay_at_40x6(
 
 
 @pytest.mark.asyncio
-async def test_grammar_profile_keeps_answer_underlines_at_40x6(tmp_path) -> None:
+async def test_exam_choices_stay_separate_and_scroll_at_40x6(tmp_path) -> None:
+    options = [
+        "A. Increase memory",
+        "B. Add an internet gateway",
+        "C. Use a durable queue for retries and temporary consumer failures",
+        "D. Increase concurrency",
+    ]
+    content = RawCardContent(
+        CardTemplateIdentity(73, "Exam", 0, "Card"),
+        "<div>How should failed work be buffered?</div><p>Choose 1.</p>"
+        + "".join(f"<div>{option}</div>" for option in options),
+        "<hr id=answer>Use a durable queue.",
+    )
+    app, _ = make_app(tmp_path, content)
+    async with app.run_test(size=(40, 6)) as pilot:
+        await pilot.press("enter")
+        review = app.screen
+        assert isinstance(review, ReviewScreen)
+        assert "\n".join(options) in rendered_text(review)
+        await pilot.press("G")
+        await pilot.pause()
+        assert review.query_one("#card-scroll", VerticalScroll).scroll_y > 0
+        assert "D. Increase concurrency" in rendered_text(review)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("saved_profile", [False, True])
+async def test_grammar_answer_underlines_at_40x6(tmp_path, saved_profile) -> None:
     identity = CardTemplateIdentity(73, "Grammar", 0, "Meaning")
     content = RawCardContent(
         identity,
@@ -632,17 +659,19 @@ async def test_grammar_profile_keeps_answer_underlines_at_40x6(tmp_path) -> None
         ),
     )
     preferences = JsonPreferences(tmp_path / "preferences.json")
-    preferences.set_field_profile(
-        identity,
-        TemplateFieldProfile(("Sentence",), ("Answer", "Translation"), ("Question",)),
-    )
+    if saved_profile:
+        preferences.set_field_profile(
+            identity,
+            TemplateFieldProfile(("Sentence",), ("Answer", "Translation"), ("Question",)),
+        )
     app, _ = make_app(tmp_path, content, preferences)
 
     async with app.run_test(size=(40, 6)) as pilot:
         await pilot.press("enter")
         review = app.screen
         assert isinstance(review, ReviewScreen)
-        assert "What is happening?" not in rendered_text(review)
+        if saved_profile:
+            assert "What is happening?" not in rendered_text(review)
 
         await pilot.press("enter")
         card = review.query_one("#card", Static).render()

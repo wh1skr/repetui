@@ -20,6 +20,31 @@ from repetui.presentation import (
 )
 
 
+@pytest.mark.parametrize("delimiter", [".", ")"])
+def test_exam_choices_keep_separate_lines_and_annotations(delimiter: str) -> None:
+    options = [
+        f"A{delimiter} Increase memory",
+        f"B{delimiter} Add an internet gateway",
+        f"C{delimiter} Use a durable queue for retries and temporary consumer failures",
+        f"D{delimiter} Increase concurrency",
+    ]
+    front = "<div>How should failed work be buffered?</div><p>Choose 1.</p>" + "".join(
+        f"<div>{option}</div>" for option in options
+    ).replace("durable queue", "<u>durable queue</u>")
+    presentation = present_card(RawCardContent(
+        CardTemplateIdentity(73, "Exam", 0, "Card"), front, "answer",
+    ))
+    flow = compose_review(presentation, "Exam", DueCounts(1, 0, 0), 40, revealed=False)
+
+    assert "Choose 1.\n\n" + "\n".join(options) in flow.plain
+    assert any(
+        flow.plain[span.start:span.end] == "durable queue" and "underline" in str(span.style)
+        for span in flow.spans
+    )
+    lines = [line.plain for line in flow.wrap(Console(width=40), 40)]
+    assert all(any(line.startswith(option[:2] + " ") for line in lines) for option in options)
+
+
 def real_kanji_presentation():
     front = (
         '<div class="kanji">粋</div>'

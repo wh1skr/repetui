@@ -786,8 +786,10 @@ def _present_side(
     html: str,
     fields: tuple[SourceField, ...],
     av: tuple[AVReference, ...],
+    *,
+    card_css: str = "",
 ) -> CardSide:
-    document = _render_document(html, av)
+    document = _render_document(html, av, card_css=card_css)
     if not document.text:
         label = "Question" if side == "front" else "Answer"
         return CardSide((PresentationSection(f"{side}:fallback", "(empty card)", label),))
@@ -1242,13 +1244,15 @@ def present_card(
             name in available for name in selected
         ):
             return _present_fields(raw, profile)
-    front = _present_side("front", raw.front_html, raw.fields, raw.front_av)
+    front = _present_side(
+        "front", raw.front_html, raw.fields, raw.front_av, card_css=raw.card_css
+    )
     back_html, used_answer_marker = _strip_answer_html(raw.back_html)
     used_exact_front = False
     if not used_answer_marker and back_html.startswith(raw.front_html):
         back_html = back_html[len(raw.front_html) :]
         used_exact_front = True
-    back = _present_side("back", back_html, raw.fields, raw.back_av)
+    back = _present_side("back", back_html, raw.fields, raw.back_av, card_css=raw.card_css)
     if not used_answer_marker and not used_exact_front:
         back = _strip_plain_front(back, front)
     presentation = CardPresentation(raw.identity, front, back)

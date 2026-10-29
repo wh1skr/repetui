@@ -52,6 +52,25 @@ def raw(front: str, back: str, *fields: SourceField) -> RawCardContent:
     return RawCardContent(IDENTITY, front, back, fields)
 
 
+@pytest.mark.parametrize("prefix", ['<hr id="answer">', '<div>question</div>', ''])
+def test_answer_css_underlines_without_saved_field_profile(prefix: str) -> None:
+    card = present_card(RawCardContent(
+        IDENTITY,
+        "<div>question</div>",
+        prefix + '<div>入り<span class="grammar-phrase">そうもない</span>。</div>'
+        '<p>It is <span class="grammar-meaning">very unlikely</span> to fit.</p>',
+        card_css=".grammar-phrase,.grammar-meaning{text-decoration:underline}",
+    ))
+
+    underlined = {
+        section.text[start:end]
+        for section in card.back.sections
+        for start, end in section.underlines
+    }
+    assert underlined == {"そうもない", "very unlikely"}
+    assert not any(section.underlines for section in card.front.sections)
+
+
 @pytest.fixture
 def kanji_model_card() -> RawCardContent:
     front = (

@@ -4,6 +4,13 @@ Brief user-visible updates to repetui are recorded here.
 
 ## Unreleased
 
+## 0.2.4 - 2026-10-29
+
+- Preserve grammar phrase and translation underlines when reviewing without a
+  saved field layout, including on a new machine.
+- Keep lettered exam choices on separate lines instead of joining short options
+  into one paragraph.
+
 ## 0.2.3 - 2026-10-07
 
 - Open media progress automatically for incoming downloads or errors; checks
