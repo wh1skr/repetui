@@ -12,7 +12,10 @@ import pytest
 from repetui.backend import AnkiBackend, BackendError, CollectionInUseError
 from repetui.recovery import find_owner, force_close, request_close
 
-pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux ownership API")
+pytestmark = pytest.mark.skipif(
+    not (sys.platform.startswith("linux") or sys.platform == "darwin"),
+    reason="Unsupported ownership API",
+)
 
 
 @contextmanager
@@ -81,6 +84,16 @@ def test_unknown_application_cannot_be_targeted(tmp_path):
     with holder(tmp_path, name="unrelated.py") as (path, process):
         assert find_owner(path) is None
         assert process.poll() is None
+
+
+def test_noncooperative_owner_is_never_terminated_without_force(tmp_path):
+    with holder(tmp_path, cooperative=False) as (path, process):
+        owner = find_owner(path)
+        assert owner is not None
+        assert not request_close(path, owner)
+        assert process.poll() is None
+        assert not request_close(path, replace(owner, started="stale"))
+        assert not request_close(tmp_path / "other.anki2", owner)
 
 
 def test_force_requires_current_identity_and_exact_collection(tmp_path):

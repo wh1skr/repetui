@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import sys
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from pathlib import Path
@@ -11,6 +12,9 @@ from pathlib import Path
 
 def available_player() -> tuple[str, ...]:
     """Choose a quiet command that exits after one clip."""
+    # mpv's macOS audio backend can truncate short clips.
+    if sys.platform == "darwin" and (player := shutil.which("ffplay")):
+        return (player, "-nodisp", "-autoexit", "-loglevel", "error", "-i")
     if player := shutil.which("mpv"):
         return (player, "--no-video", "--no-terminal", "--really-quiet", "--")
     if player := shutil.which("ffplay"):

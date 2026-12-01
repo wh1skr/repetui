@@ -3,7 +3,31 @@ import sys
 
 import pytest
 
-from repetui.audio import CardAudioPlayer
+from repetui.audio import CardAudioPlayer, available_player
+
+
+@pytest.mark.parametrize(
+    "platform, installed, expected",
+    [
+        ("darwin", ("mpv", "ffplay"), "ffplay"),
+        ("darwin", ("mpv",), "mpv"),
+        ("linux", ("mpv", "ffplay"), "mpv"),
+        ("win32", ("mpv", "ffplay"), "mpv"),
+        ("linux", ("ffplay",), "ffplay"),
+        ("linux", ("paplay",), "paplay"),
+        ("darwin", (), None),
+    ],
+)
+def test_available_player_prefers_ffplay_on_macos(monkeypatch, platform, installed, expected):
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(
+        "repetui.audio.shutil.which",
+        lambda name: f"/players/{name}" if name in installed else None,
+    )
+
+    command = available_player()
+
+    assert (command[0] if command else None) == (f"/players/{expected}" if expected else None)
 
 
 def fake_player(tmp_path):

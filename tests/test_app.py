@@ -611,6 +611,223 @@ async def test_recorded_audio_follows_visible_side_and_replay_at_40x6(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("height", [2, 3, 6])
+@pytest.mark.parametrize("has_audio", [False, True])
+async def test_audio_practice_hides_every_prompt_until_one_scroll(
+    tmp_path, monkeypatch, height, has_audio
+) -> None:
+    class SilentPlayer:
+        def __init__(self, _report): pass
+        def play(self, _paths): pass
+        def stop(self): pass
+        async def close(self): pass
+
+    monkeypatch.setattr(app_module, "CardAudioPlayer", SilentPlayer)
+    content = RawCardContent(
+        CardTemplateIdentity(73, "Listening", 0, "Card"),
+        "<div>青銅</div>", "<hr id=answer>bronze",
+        front_av=(AVReference("audio", "question.mp3"),) if has_audio else (),
+    )
+    app, _ = make_app(tmp_path, content)
+    async with app.run_test(size=(40, height)) as pilot:
+        await pilot.press("enter")
+        review = app.screen
+        assert isinstance(review, ReviewScreen)
+        await pilot.press("a")
+        await pilot.pause()
+        scroll = review.query_one("#card-scroll", VerticalScroll)
+
+        def visible() -> str:
+            return "\n".join(
+                rendered_card_row(review, int(scroll.scroll_y) + i)
+                for i in range(scroll.size.height)
+            )
+
+        assert "青銅" not in visible()
+        await pilot.press("j")
+        await pilot.pause()
+        assert "青銅" in visible()
+        await pilot.press("enter")
+        await pilot.pause()
+        assert "青銅" not in visible()
+        await pilot.press("j")
+        await pilot.pause()
+        assert "青銅" in visible()
+        await pilot.press("a")
+        await pilot.pause()
+        assert "青銅" in visible()
+        assert not app.preferences.audio_practice_mode(app.profile)
+
+
+@pytest.mark.asyncio
+async def test_audio_practice_never_flashes_next_prompt_before_scroll(tmp_path, monkeypatch):
+    backend = TwoCardBackend()
+    profile = ProfilePaths(Path("/tmp"), "test", Path("/tmp/collection.anki2"))
+    prefs = JsonPreferences(tmp_path / "prefs.json")
+    prefs.set_audio_practice_mode(profile, enabled=True)
+    app = RepetuiApp(backend, profile, prefs)
+    async with app.run_test(size=(40, 3)) as pilot:
+        await pilot.press("enter", "j", "enter", "j")
+        review = app.screen
+        assert isinstance(review, ReviewScreen)
+        scroll = review.query_one("#card-scroll", VerticalScroll)
+        assert scroll.scroll_y > 0
+        card = review.query_one("#card", Static)
+        render_line = card.render_line
+        visible = []
+
+        def capture(line):
+            strip = render_line(line)
+            if review.card and review.card.id == 43 and (
+                int(scroll.scroll_y) <= line < int(scroll.scroll_y) + scroll.size.height
+            ):
+                visible.append(strip.text)
+            return strip
+
+        monkeypatch.setattr(card, "render_line", capture)
+        await pilot.press("3")
+        await pilot.pause()
+        assert review.card and review.card.id == 43
+        assert visible
+        assert all("question 43" not in line for line in visible), visible
+
+
+@pytest.mark.asyncio
+async def test_audio_practice_restarts_hidden_on_next_card_and_resize(tmp_path):
+    backend = TwoCardBackend()
+    profile = ProfilePaths(Path("/tmp"), "test", Path("/tmp/collection.anki2"))
+    app = RepetuiApp(backend, profile, JsonPreferences(tmp_path / "prefs.json"))
+    async with app.run_test(size=(40, 6)) as pilot:
+        await pilot.press("enter", "a", "j", "enter", "3")
+        await pilot.pause()
+        review = app.screen
+        assert isinstance(review, ReviewScreen)
+        assert review.card.id == 43
+        scroll = review.query_one("#card-scroll", VerticalScroll)
+
+        def visible() -> str:
+            return "\n".join(
+                rendered_card_row(review, int(scroll.scroll_y) + i)
+                for i in range(scroll.size.height)
+            )
+
+        assert "question 43" not in visible()
+        await pilot.resize_terminal(40, 3)
+        await pilot.pause()
+        assert "question 43" not in visible()
+        await pilot.press("j")
+        await pilot.pause()
+        assert "question 43" in visible()
+
+
+@pytest.mark.asyncio
+async def test_audio_practice_settings_toggle_and_shortcut_save_failure(tmp_path, monkeypatch):
+    content = RawCardContent(
+        CardTemplateIdentity(73, "Listening", 0, "Card"),
+        "<br>".join(f"line {i}" for i in range(20)), "answer",
+    )
+    app, _ = make_app(tmp_path, content)
+    async with app.run_test(size=(40, 6)) as pilot:
+        await pilot.press("enter", "G")
+        review = app.screen
+        assert review.query_one("#card-scroll", VerticalScroll).scroll_y > 0
+        await pilot.press("?", "h")
+        settings = app.screen
+        assert isinstance(settings, SettingsScreen)
+        controls = settings.query_one("#settings-controls")
+        controls.index = len(controls.children) - 2
+        row = controls.children[controls.index]
+        assert str(row.query_one(".control-label").render()) == "Audio practice mode"
+        assert str(row.query_one(".control-binding").render()) == "off"
+        await pilot.press("space")
+        assert str(row.query_one(".control-binding").render()) == "on"
+        assert JsonPreferences(app.preferences.path).audio_practice_mode(app.profile)
+        await pilot.press("escape")
+        review = app.screen
+        assert isinstance(review, ReviewScreen)
+        assert review.query_one("#card-scroll", VerticalScroll).scroll_y == 0
+
+        def fail_save(*_args, **_kwargs):
+            raise OSError("disk unavailable")
+
+        monkeypatch.setattr(app.preferences, "set_audio_practice_mode", fail_save)
+        await pilot.press("a")
+        assert app.preferences.audio_practice_mode(app.profile)
+        assert any("Could not save audio practice" in n.message for n in app._notifications)
+
+
+@pytest.mark.asyncio
+async def test_copy_whole_card_before_and_after_reveal_at_40x6(tmp_path, monkeypatch) -> None:
+    import subprocess
+
+    content = RawCardContent(
+        CardTemplateIdentity(73, "Copy", 0, "Card"),
+        "<div>Question 日本語</div><div>A. First choice</div><div>B. Second choice</div>",
+        "<hr id=answer><h2>Answer</h2><p>Correct 日本語</p>"
+        "<h2>Explanation</h2><p>" + "Full explanation. " * 30 + "</p>",
+    )
+    copied = []
+
+    def capture_copy(command, **kwargs):
+        assert command == ["pbcopy"]
+        copied.append(kwargs["input"].decode("utf-8"))
+
+    app, backend = make_app(tmp_path, content)
+    async with app.run_test(size=(40, 6)) as pilot:
+        await pilot.press("enter")
+        review = app.screen
+        assert isinstance(review, ReviewScreen)
+        monkeypatch.setattr("repetui.app.subprocess.run", capture_copy)
+        monkeypatch.setattr("repetui.app.sys.platform", "darwin")
+        await pilot.press("y")
+        assert copied == [review.card.presentation.front.text]
+        assert "Correct" not in copied[-1]
+        assert review.revealed is False
+        assert backend.rating is None
+
+        await pilot.press("enter")
+        section = review.card.presentation.back.sections[-1]
+        app.preferences.set_mode(content.identity, section.id, SectionMode.FOLD)
+        review.preferences_changed()
+        await pilot.press("y")
+        assert "Correct 日本語" in copied[-1]
+        assert "Full explanation. " * 29 in copied[-1]
+        assert copied[-1].startswith(review.card.presentation.front.text)
+        assert "2/1/7" not in copied[-1]
+        assert backend.rating is None
+
+        def failed_copy(*args, **kwargs):
+            raise subprocess.TimeoutExpired("pbcopy", 5)
+
+        monkeypatch.setattr("repetui.app.subprocess.run", failed_copy)
+        await pilot.press("y")
+        assert any("Could not copy" in notice.message for notice in app._notifications)
+        assert review.revealed is True
+        assert backend.rating is None
+
+
+@pytest.mark.asyncio
+async def test_copy_card_uses_terminal_clipboard_with_custom_binding(tmp_path, monkeypatch) -> None:
+    content = RawCardContent(
+        CardTemplateIdentity(73, "Copy", 0, "Card"), "Question", "<hr id=answer>Answer",
+    )
+    preferences = JsonPreferences(tmp_path / "preferences.json")
+    profile = ProfilePaths(Path("/tmp"), "test", Path("/tmp/collection.anki2"))
+    preferences.set_review_controls(
+        profile, ReviewControls.defaults().with_binding(ReviewAction.COPY_CARD, "c"),
+    )
+    app, backend = make_app(tmp_path, content, preferences)
+    async with app.run_test(size=(40, 6)) as pilot:
+        await pilot.press("enter")
+        monkeypatch.setattr("repetui.app.sys.platform", "linux")
+        await pilot.press("y")
+        assert app.clipboard == ""
+        await pilot.press("c")
+        assert app.clipboard == "Question"
+        assert backend.rating is None
+
+
+@pytest.mark.asyncio
 async def test_exam_choices_stay_separate_and_scroll_at_40x6(tmp_path) -> None:
     options = [
         "A. Increase memory",
@@ -2776,7 +2993,7 @@ async def test_controls_tab_lists_every_review_action_and_binding_at_40x6(tmp_pa
         assert controls.display is True
         assert controls.region == (0, 2, 40, 3)
         rows = list(controls.children)
-        assert len(rows) == 14
+        assert len(rows) == 17
         rendered_rows = [
             (
                 str(row.query_one(".control-label").render()),
@@ -2797,7 +3014,10 @@ async def test_controls_tab_lists_every_review_action_and_binding_at_40x6(tmp_pa
             ("Readings", "r"),
             ("Replay audio", "p"),
             ("View picture", "v"),
+            ("Copy card", "y"),
+            ("Toggle audio practice", "a"),
             ("Sync", "s"),
+            ("Audio practice mode", "off"),
             ("Action feedback duration", "Normal"),
         ]
         assert settings.query_one("#settings-footer").region == (0, 5, 40, 1)
@@ -4249,7 +4469,25 @@ async def test_close_verified_owner_then_retry_opens_once(tmp_path, monkeypatch)
 
 
 @pytest.mark.asyncio
+async def test_unavailable_macos_owner_explains_manual_close(tmp_path, monkeypatch):
+    owner = CollectionOwner(123, "start", "repetui", "/python", ("repetui",))
+    monkeypatch.setattr("repetui.app.find_owner", lambda _: owner)
+    monkeypatch.setattr("repetui.app.request_close", lambda *_: False)
+    monkeypatch.delattr("repetui.app.os.pidfd_open", raising=False)
+    app, _ = startup_recovery_app(tmp_path)
+    async with app.run_test(size=(40, 6)) as pilot:
+        await pilot.pause()
+        await pilot.press("c")
+        await pilot.pause()
+        message = str(app.screen.query_one("#recovery-message").render())
+        assert "older" in message and "busy" in message
+        assert "manually" in message and "press r" in message
+        assert not app.screen.query_one("#force-confirm").display
+
+
+@pytest.mark.asyncio
 async def test_force_close_requires_separate_exact_confirmation(tmp_path, monkeypatch):
+    monkeypatch.setattr("repetui.app.os.pidfd_open", lambda *_: None, raising=False)
     owner = CollectionOwner(123, "start", "Anki Desktop", "/anki", ("anki",))
     monkeypatch.setattr("repetui.app.find_owner", lambda _: owner)
     monkeypatch.setattr("repetui.app.request_close", lambda *_: False)

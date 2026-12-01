@@ -1,4 +1,4 @@
-"""Linux/WSL collection-owner verification and opt-in instance shutdown.
+"""Collection-owner verification and opt-in instance shutdown.
 
 Never guess an owner by name. Unsupported or inaccessible ownership is a
 manual-retry case. Only force termination uses a signal, pinned with a pidfd.
@@ -7,10 +7,14 @@ manual-retry case. Only force termination uses a signal, pinned with a pidfd.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
+import re
+import shlex
 import signal
 import socket
 import stat
+import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
@@ -31,6 +35,8 @@ class CollectionOwner:
 def _identity(pid: int) -> CollectionOwner | None:
     if pid == os.getpid() or pid <= 0:
         return None
+    if sys.platform == "darwin":
+        return _mac_identity(pid)
     proc = Path("/proc") / str(pid)
     if proc.stat().st_uid != os.getuid():
         return None
@@ -60,8 +66,46 @@ def _identity(pid: int) -> CollectionOwner | None:
                            executable, command)
 
 
+def _mac_identity(pid: int) -> CollectionOwner | None:
+    result = subprocess.run(
+        ["/bin/ps", "-ww", "-p", str(pid), "-o", "uid=,lstart=,command="],
+        capture_output=True, text=True, check=True, timeout=2,
+    ).stdout
+    match = re.match(r"\s*(\d+)\s+(\S+\s+\S+\s+\d+\s+\S+\s+\d+)\s+(.+)", result)
+    if not match or int(match.group(1)) != os.getuid():
+        return None
+    command = tuple(shlex.split(match.group(3)))
+    if not command:
+        return None
+    executable = command[0]
+    entry = Path(executable).name
+    if entry.startswith("python"):
+        arguments = list(command[1:])
+        while arguments and arguments[0] in {"-u", "-B", "-I", "-E", "-s", "-S"}:
+            arguments.pop(0)
+        entry = arguments[1] if len(arguments) > 1 and arguments[0] == "-m" else (
+            Path(arguments[0]).name if arguments and not arguments[0].startswith("-") else ""
+        )
+    if entry not in {"repetui", "anki", "aqt"}:
+        return None
+    started = hashlib.sha256(match.group(2).encode()).hexdigest()[:16]
+    return CollectionOwner(pid, started, "repetui" if entry == "repetui" else "Anki Desktop",
+                           executable, command)
+
+
 def find_owner(collection: Path) -> CollectionOwner | None:
     """Return only one same-user recognized process holding this exact file's lock."""
+    if sys.platform == "darwin":
+        try:
+            collection.stat()
+            result = subprocess.run(
+                ["/usr/sbin/lsof", "-t", "-w", "--", str(collection.resolve())],
+                capture_output=True, text=True, check=True, timeout=3,
+            )
+            pids = {int(line) for line in result.stdout.splitlines()}
+            return _identity(pids.pop()) if len(pids) == 1 else None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
     if not sys.platform.startswith("linux"):
         return None
     try:
@@ -140,10 +184,20 @@ class InstanceControl:
         self.path: Path | None = None
 
     def start(self) -> None:
-        if not sys.platform.startswith("linux") or self.server is not None:
+        if self.server is not None or not (
+            sys.platform.startswith("linux") or sys.platform == "darwin"
+        ):
             return
         try:
-            started = Path(f"/proc/{os.getpid()}/stat").read_text().rpartition(")")[2].split()[19]
+            if sys.platform == "darwin":
+                identity = _mac_identity(os.getpid())
+                if identity is None:
+                    return
+                started = identity.started
+            else:
+                started = (
+                    Path(f"/proc/{os.getpid()}/stat").read_text().rpartition(")")[2].split()[19]
+                )
             self.path = _endpoint(os.getpid(), started)
             server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             try:
@@ -157,7 +211,7 @@ class InstanceControl:
             self.server = server
             self.thread = Thread(target=self._serve, daemon=True, name="repetui-instance-control")
             self.thread.start()
-        except OSError:
+        except (OSError, ValueError, subprocess.SubprocessError):
             self.path = None
 
     def _serve(self) -> None:

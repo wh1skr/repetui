@@ -23,6 +23,18 @@ def profile(base: Path, name: str = "whskr") -> ProfilePaths:
     return ProfilePaths(base, name, base / name / "collection.anki2")
 
 
+def test_audio_practice_is_opt_in_profile_scoped_and_persistent(tmp_path) -> None:
+    prefs = JsonPreferences(tmp_path / "prefs.json")
+    one, two = profile(tmp_path, "one"), profile(tmp_path, "two")
+    assert not prefs.audio_practice_mode(one)
+    prefs.set_audio_practice_mode(one, enabled=True)
+    reloaded = JsonPreferences(prefs.path)
+    assert reloaded.audio_practice_mode(one)
+    assert not reloaded.audio_practice_mode(two)
+    reloaded.set_audio_practice_mode(one, enabled=False)
+    assert not JsonPreferences(prefs.path).audio_practice_mode(one)
+
+
 def test_unknown_sections_default_to_show_without_writing_a_file(tmp_path) -> None:
     path = tmp_path / "preferences.json"
     preferences = JsonPreferences(path)

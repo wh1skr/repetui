@@ -4,6 +4,14 @@ Brief user-visible updates to repetui are recorded here.
 
 ## Unreleased
 
+- Add an opt-in Audio practice mode that starts card text below the viewport.
+- Close a verified Repetui instance using the same collection on macOS, then
+  retry startup without a manual search.
+- Press `y` to copy the full question, or the question and answer after reveal,
+  including off-screen and folded content. Copy card is rebindable in Controls.
+- Use the native macOS clipboard so copying works inside terminal multiplexers.
+- Prefer `ffplay` on macOS to avoid short audio clips cutting off in `mpv`.
+
 ## 0.2.4 - 2026-10-29
 
 - Preserve grammar phrase and translation underlines when reviewing without a

@@ -82,6 +82,10 @@ class Preferences(Protocol):
         self, profile: ProfilePaths, controls: ReviewControls
     ) -> None: ...
 
+    def audio_practice_mode(self, profile: ProfilePaths) -> bool: ...
+
+    def set_audio_practice_mode(self, profile: ProfilePaths, *, enabled: bool) -> None: ...
+
     def action_feedback_duration(
         self, profile: ProfilePaths
     ) -> ActionFeedbackDuration: ...
@@ -245,6 +249,16 @@ class JsonPreferences:
             expanded_ids.discard(deck_id)
         with self._edit(profile=profile) as saved_profile:
             saved_profile["expanded_deck_ids"] = sorted(expanded_ids)
+
+    def audio_practice_mode(self, profile: ProfilePaths) -> bool:
+        return self._profiles.get(self._profile_key(profile), {}).get("audio_practice_mode") is True
+
+    def set_audio_practice_mode(self, profile: ProfilePaths, *, enabled: bool) -> None:
+        with self._edit(profile=profile) as saved_profile:
+            if enabled:
+                saved_profile["audio_practice_mode"] = True
+            else:
+                saved_profile.pop("audio_practice_mode", None)
 
     def review_controls(self, profile: ProfilePaths) -> ReviewControls:
         saved_profile = self._profiles.get(self._profile_key(profile), {})

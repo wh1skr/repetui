@@ -152,6 +152,7 @@ def _header(
     current_queue: ReviewQueue | None,
     show_readings: bool,
     media_active: bool = False,
+    audio_practice_rows: int = 0,
 ) -> Text:
     """Build the first Flow line, shedding metadata before card content."""
     front, multiple_front_blocks = _front_content(presentation, show_readings)
@@ -167,6 +168,9 @@ def _header(
         "template": "" if multiple_front_blocks else presentation.identity.template_name,
         "total": str(counts.total),
     }
+    if audio_practice_rows:
+        first_front, remaining_front = Text(), front
+        optional = {"deck": "", "template": "", "total": ""}
 
     def right_text() -> Text:
         result = Text()
@@ -236,7 +240,7 @@ def _header(
     result.append_text(right)
 
     if remaining_front:
-        result.append("\n")
+        result.append("\n" * max(1, audio_practice_rows))
         result.append_text(remaining_front)
     return result
 
@@ -370,10 +374,12 @@ def compose_review(
     answer_layout: AnswerLayout = AnswerLayout.COMPACT,
     show_readings: bool = False,
     media_active: bool = False,
+    audio_practice_rows: int = 0,
 ) -> Text:
     """Compose the complete visible review document without mutating state."""
     result = _header(
-        presentation, deck_name, counts, width, current_queue, show_readings, media_active
+        presentation, deck_name, counts, width, current_queue, show_readings, media_active,
+        audio_practice_rows,
     )
     if revealed:
         result.append("\n")

@@ -18,6 +18,8 @@ def test_review_controls_start_with_terminal_defaults() -> None:
     assert controls.binding(ReviewAction.READINGS) == "r"
     assert controls.binding(ReviewAction.REPLAY_AUDIO) == "p"
     assert controls.binding(ReviewAction.VIEW_IMAGE) == "v"
+    assert controls.binding(ReviewAction.COPY_CARD) == "y"
+    assert controls.binding(ReviewAction.AUDIO_PRACTICE) == "a"
     assert controls.binding(ReviewAction.SYNC) == "s"
 
 
@@ -40,6 +42,18 @@ def test_existing_v_binding_is_preserved_when_view_action_is_added() -> None:
 
     assert controls.binding(ReviewAction.AGAIN) == "v"
     assert controls.binding(ReviewAction.VIEW_IMAGE) is None
+
+
+def test_existing_y_binding_is_preserved_when_copy_action_is_added() -> None:
+    controls = ReviewControls.from_saved({"again": "y"})
+    assert controls.binding(ReviewAction.AGAIN) == "y"
+    assert controls.binding(ReviewAction.COPY_CARD) is None
+
+
+def test_existing_a_binding_is_preserved_when_audio_practice_is_added() -> None:
+    controls = ReviewControls.from_saved({"again": "a"})
+    assert controls.binding(ReviewAction.AGAIN) == "a"
+    assert controls.binding(ReviewAction.AUDIO_PRACTICE) is None
 
 
 def test_binding_conflict_requires_confirmation_and_unbinds_displaced_action() -> None:

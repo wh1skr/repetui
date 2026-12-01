@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
+import subprocess
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -212,6 +215,7 @@ _HELP_TEXT = (
     "  x        suspend\n"
     "  f        flag (then 0–7)\n"
     "  r        toggle inline readings\n"
+    "  a        toggle audio practice\n"
     "  j / k    scroll and select folds\n"
     "  g / G    top / bottom\n"
     "  s        sync\n"
@@ -328,7 +332,7 @@ class StartupRecoveryScreen(ErrorScreen):
                 "c: close this instance and retry\nNo other collection will be closed."
                 if owner else
                 "Owner cannot be verified here.\nClose it manually, then press r.\n"
-                "Windows-host/macOS recovery is unsupported."
+                "The owner may not support automatic closure."
             )
         finally:
             self._working = False
@@ -358,8 +362,21 @@ class StartupRecoveryScreen(ErrorScreen):
                     operation, app.profile.collection, owner
                 ):
                     current = await asyncio.to_thread(find_owner, app.profile.collection)
-                    self._force_available = current is not None and current == owner
+                    self._force_available = (
+                        hasattr(os, "pidfd_open") and current is not None and current == owner
+                    )
                     self.owner = current
+                    if (
+                        current == owner and current is not None
+                        and current.application == "repetui"
+                    ):
+                        self._show(
+                            f"repetui · PID {current.pid}\n"
+                            "This instance may be older or busy.\n"
+                            "Close it manually, then press r.\n"
+                            + ("f: review force-close warning" if self._force_available else "")
+                        )
+                        return
                     self._show(
                         "Closure unavailable or owner changed.\n"
                         + (f"{current.application} · PID {current.pid}\n" if current else "")
@@ -388,7 +405,9 @@ class StartupRecoveryScreen(ErrorScreen):
                     return
             current = await asyncio.to_thread(find_owner, app.profile.collection)
             self.owner = current
-            self._force_available = current is not None and current == owner
+            self._force_available = (
+                hasattr(os, "pidfd_open") and current is not None and current == owner
+            )
             self._show(
                 "Still in use. r: retry manually\n"
                 + (f"{current.application} · PID {current.pid}\n" if current else "")
@@ -1069,6 +1088,15 @@ class ActionFeedbackDurationSettingItem(RepetuiListItem):
         )
 
 
+class AudioPracticeSettingItem(RepetuiListItem):
+    def compose(self) -> ComposeResult:
+        yield Static("Audio practice mode", classes="control-label")
+        yield Static(classes="control-binding")
+
+    def refresh_mode(self, enabled: bool) -> None:
+        self.query_one(".control-binding", Static).update(_on_off_text(enabled))
+
+
 class AddOnItem(RepetuiListItem):
     """One registered add-on and its profile-scoped enabled state."""
 
@@ -1208,6 +1236,7 @@ class SettingsScreen(Screen[None]):
             ),
             ListView(
                 *(ControlSettingItem(action) for action in ReviewAction),
+                AudioPracticeSettingItem(),
                 ActionFeedbackDurationSettingItem(),
                 id="settings-controls",
             ),
@@ -1236,6 +1265,9 @@ class SettingsScreen(Screen[None]):
                 )
         for item in self.query(ControlSettingItem):
             item.refresh_binding(self.repetui.review_controls)
+        self.query_one(AudioPracticeSettingItem).refresh_mode(
+            self.repetui.preferences.audio_practice_mode(self.repetui.profile)
+        )
         self.query_one(ActionFeedbackDurationSettingItem).refresh_duration(
             self.repetui.preferences.action_feedback_duration(self.repetui.profile)
         )
@@ -1328,6 +1360,24 @@ class SettingsScreen(Screen[None]):
             view = self.query_one("#settings-controls", ListView)
             if view.index is not None and 0 <= view.index < len(view.children):
                 item = view.children[view.index]
+                if isinstance(item, AudioPracticeSettingItem):
+                    enabled = not self.repetui.preferences.audio_practice_mode(
+                        self.repetui.profile
+                    )
+                    try:
+                        self.repetui.preferences.set_audio_practice_mode(
+                            self.repetui.profile, enabled=enabled
+                        )
+                    except OSError:
+                        self._show_footer("[err] audio practice not saved")
+                        return
+                    if self.review is not None:
+                        self.review.query_one("#card-scroll", VerticalScroll).scroll_home(
+                            animate=False, immediate=True
+                        )
+                    item.refresh_mode(enabled)
+                    self._show_default_footer()
+                    return
                 if isinstance(item, ActionFeedbackDurationSettingItem):
                     current = self.repetui.preferences.action_feedback_duration(
                         self.repetui.profile
@@ -1833,6 +1883,8 @@ class ReviewScreen(NativeImageScreen):
         Binding("r", "readings", "Readings", show=False, id="review.readings"),
         Binding("p", "replay_audio", "Replay audio", show=False, id="review.replay_audio"),
         Binding("v", "view_image", "View picture", show=False, id="review.view_image"),
+        Binding("y", "copy_card", "Copy card", show=False, id="review.copy_card"),
+        Binding("a", "audio_practice", "Audio practice", show=False, id="review.audio_practice"),
         Binding("j", "scroll_down", "Scroll down", show=False),
         Binding("k", "scroll_up", "Scroll up", show=False),
         Binding("g", "scroll_top", "Top", show=False),
@@ -2020,6 +2072,10 @@ class ReviewScreen(NativeImageScreen):
             ),
             show_readings=self.show_readings,
             media_active=self.repetui.media_downloading,
+            audio_practice_rows=(
+                max(1, self.size.height - int(self.revealed or self._rating_feedback is not None))
+                if self.repetui.preferences.audio_practice_mode(self.repetui.profile) else 0
+            ),
         )
         self._visible_images = tuple(
             source
@@ -2044,9 +2100,11 @@ class ReviewScreen(NativeImageScreen):
         )
         self._native_pictures = tuple(NativePicture(*mark) for mark in native_marks)
         self._refresh_action_row(actions)
-        content.update(flow)
         if reset_scroll:
-            self.query_one("#card-scroll", VerticalScroll).scroll_home(animate=False)
+            self.query_one("#card-scroll", VerticalScroll).scroll_home(
+                animate=False, immediate=True
+            )
+        content.update(flow)
         self._schedule_native_paint()
 
     def refresh_media(self) -> None:
@@ -2171,6 +2229,38 @@ class ReviewScreen(NativeImageScreen):
             return
         self.show_readings = not self.show_readings
         self._refresh_or_recover(reset_scroll=False)
+
+    def action_audio_practice(self) -> None:
+        if self._busy():
+            return
+        enabled = not self.repetui.preferences.audio_practice_mode(self.repetui.profile)
+        try:
+            self.repetui.preferences.set_audio_practice_mode(self.repetui.profile, enabled=enabled)
+        except OSError:
+            self.notify("Could not save audio practice mode.", severity="error")
+            return
+        self._refresh_or_recover()
+        self.notify(f"Audio practice {'on' if enabled else 'off'}.")
+
+    async def action_copy_card(self) -> None:
+        if self._busy() or self.card is None:
+            return
+        presentation = self.card.presentation
+        text = presentation.front.text
+        if self.revealed:
+            text += "\n\nAnswer\n\n" + presentation.back.text
+        try:
+            if sys.platform == "darwin":
+                await asyncio.to_thread(
+                    subprocess.run, ["pbcopy"], input=text.encode("utf-8"),
+                    check=True, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+            else:
+                self.app.copy_to_clipboard(text)
+        except (OSError, subprocess.SubprocessError):
+            self.notify("Could not copy card to clipboard.", severity="error")
+            return
+        self.notify("Card copied." if self.revealed else "Question copied.")
 
     def action_toggle_fold(self) -> None:
         if not self.revealed:
@@ -2847,6 +2937,7 @@ class RepetuiApp(App[None]):
     TemplateFieldsSettingItem.-highlight,
     SectionSettingItem.-highlight,
     ControlSettingItem.-highlight,
+    AudioPracticeSettingItem.-highlight,
     AddOnItem.-highlight,
     AddOnSettingItem.-highlight {
         background: #293034;
@@ -2962,6 +3053,7 @@ class RepetuiApp(App[None]):
     TemplateFieldsSettingItem,
     SectionSettingItem,
     ControlSettingItem,
+    AudioPracticeSettingItem,
     AddOnItem,
     AddOnSettingItem {
         height: 1;

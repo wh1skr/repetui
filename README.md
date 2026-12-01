@@ -47,7 +47,7 @@ repetui --version
 
 The startup recovery screen offers `r` to retry after manual closure and `c`
 to request closure of the verified instance holding this collection. On
-Linux/WSL, recent Repetui instances can exit cooperatively; an instance currently
+Linux/WSL and macOS, recent Repetui instances can exit cooperatively; an instance currently
 syncing will not exit on that request. Waiting is bounded and Escape cancels
 waiting (it cannot undo a close request already sent).
 
@@ -56,11 +56,11 @@ naming the owner. Type `FORCE` to terminate it and retry. This may interrupt
 writes or lose unsaved work. No termination occurs without confirmation, and
 the process identity and collection lock are checked again before signaling.
 
-Only verified, same-user Linux Anki/Repetui owners can be targeted. Anki Desktop
-does not currently support cooperative closure here; older Repetui instances
-also require manual closure or the separate force option. Windows-host/macOS,
-unknown owners, inaccessible locks, and unsupported process APIs use manual
-Retry. Recovery never deletes collection, lock, WAL, or journal files.
+Only verified, same-user owners can be targeted. Anki Desktop and older Repetui
+instances require manual closure; the separate force option is available only
+on supported Linux systems. Unknown owners, inaccessible locks, and unsupported
+process APIs use manual Retry. Recovery never deletes collection, lock, WAL, or
+journal files.
 
 ## Controls
 
@@ -76,6 +76,8 @@ Retry. Recovery never deletes collection, lock, WAL, or journal files.
 | Review | `r` | Toggle bracketed readings directly on the card |
 | Review | `p` | Replay recorded sound on the visible card side |
 | Review | `v` | View visible pictures larger; Tab switches pictures, arrows pan, Escape returns |
+| Review | `y` | Copy the full question; after reveal, copy the question and answer, including folded sections |
+| Review | `a` | Toggle Audio practice mode; scroll once to see the card text |
 | Review | `u`, `b`, `x`, `f` | Undo, bury, suspend, flag |
 | Card-field setup | `Space`, `J` / `K`, `a`, `p`, `v`, `Enter` | Change role, reorder, suggest a layout, preview, flip question/answer, save |
 | Decks / review | `s` | Sync with AnkiWeb |
@@ -85,7 +87,9 @@ Retry. Recovery never deletes collection, lock, WAL, or journal files.
 
 Navigation remains fixed so it is always recoverable. Review actions can be
 rebound under `?` → Controls; conflicts are shown before an existing action is
-unbound. The same tab offers a profile-scoped **Action feedback duration**:
+unbound. Audio practice mode is off by default, remembers its setting per
+profile, and can also be switched under Controls. The same tab offers a
+profile-scoped **Action feedback duration**:
 Instant, Brief, Normal, or Relaxed. This controls successful Undo, Bury,
 Suspend, and Flag confirmations; errors remain readable. While a successful
 confirmation is visible, `Enter` dismisses it and immediately continues with

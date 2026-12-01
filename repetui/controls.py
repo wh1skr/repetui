@@ -19,6 +19,8 @@ class ReviewAction(str, Enum):
     READINGS = "readings"
     REPLAY_AUDIO = "replay_audio"
     VIEW_IMAGE = "view_image"
+    COPY_CARD = "copy_card"
+    AUDIO_PRACTICE = "audio_practice"
     SYNC = "sync"
 
     @property
@@ -36,6 +38,8 @@ class ReviewAction(str, Enum):
             ReviewAction.READINGS: "Readings",
             ReviewAction.REPLAY_AUDIO: "Replay audio",
             ReviewAction.VIEW_IMAGE: "View picture",
+            ReviewAction.COPY_CARD: "Copy card",
+            ReviewAction.AUDIO_PRACTICE: "Toggle audio practice",
             ReviewAction.SYNC: "Sync",
         }[self]
 
@@ -53,6 +57,8 @@ DEFAULT_REVIEW_BINDINGS: dict[ReviewAction, str] = {
     ReviewAction.READINGS: "r",
     ReviewAction.REPLAY_AUDIO: "p",
     ReviewAction.VIEW_IMAGE: "v",
+    ReviewAction.COPY_CARD: "y",
+    ReviewAction.AUDIO_PRACTICE: "a",
     ReviewAction.SYNC: "s",
 }
 
@@ -107,6 +113,7 @@ class ReviewControls:
             bindings[action] = key
         for action in (
             ReviewAction.READINGS, ReviewAction.REPLAY_AUDIO, ReviewAction.VIEW_IMAGE,
+            ReviewAction.COPY_CARD, ReviewAction.AUDIO_PRACTICE,
         ):
             if action.value not in saved and any(
                 key == DEFAULT_REVIEW_BINDINGS[action]
