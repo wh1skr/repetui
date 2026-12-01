@@ -4,6 +4,8 @@ Brief user-visible updates to repetui are recorded here.
 
 ## Unreleased
 
+## 0.2.5 - 2026-12-01
+
 - Add an opt-in Audio practice mode that starts card text below the viewport.
 - Close a verified Repetui instance using the same collection on macOS, then
   retry startup without a manual search.

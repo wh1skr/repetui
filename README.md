@@ -39,7 +39,7 @@ Install the current release, check the version, then restart any running repetui
 instance:
 
 ```bash
-uv tool install --force 'git+https://github.com/wh1skr/repetui.git@v0.2.4'
+uv tool install --force 'git+https://github.com/wh1skr/repetui.git@v0.2.5'
 repetui --version
 ```
 
@@ -155,10 +155,10 @@ falls back to its visible text rather than being silently discarded.
 
 Recorded sound plays when its question or answer side appears. Clips on a side
 play in order; `p` replays that side, and moving to another card stops playback.
-Playback uses `mpv`, `ffplay`, or `paplay` if available. `mpv` or `ffplay` is
-recommended for broad audio format support; `paplay` supports formats available
-through the system's libsndfile. Missing media or unavailable playback shows a
-warning and leaves review usable.
+Playback uses `mpv`, `ffplay`, or `paplay` if available. On macOS, install
+`ffplay` for reliable playback of short clips. `paplay` supports formats
+available through the system's libsndfile. Missing media or unavailable
+playback shows a warning and leaves review usable.
 
 Local raster pictures appear as colored-character previews within the card.
 On a direct Kitty terminal, or a supported direct WezTerm version, Repetui also
